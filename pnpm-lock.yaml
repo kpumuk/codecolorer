@@ -8,7 +8,7 @@ overrides:
   '@wordpress/env>simple-git': 4.0.2
   '@wordpress/env>js-yaml': 4.3.2
   '@php-wasm/cli-util>fast-xml-parser': 5.12.0
-  '@wp-playground/storage>isomorphic-git': 1.38.6
+  '@wp-playground/storage>isomorphic-git': 1.38.8
   express>qs: 6.16.1
   rimraf>glob: 14.0.2
 
@@ -894,8 +894,8 @@ packages:
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
 
-  isomorphic-git@1.38.6:
-    resolution: {integrity: sha512-lCmZ1m2R0LqbZ4QATtLCxhwNBQPNJc74R81dfyF90yLqP8xs2DZLedcnkVuRj6th/L2HYoIvWP5lBpS1ooAagw==}
+  isomorphic-git@1.38.8:
+    resolution: {integrity: sha512-bASJmyYijFVKfR0t25G8kqdP9j19IiGB944E1L1yDDIt16aJBd2UjoyeD1/u3pFvxT8KAekE3pxHbDRekrxK7w==}
     engines: {node: '>=14.17'}
     hasBin: true
 
@@ -1895,7 +1895,7 @@ snapshots:
       '@php-wasm/universal': 3.1.58
       '@php-wasm/util': 3.1.58
       '@zip.js/zip.js': 2.7.57
-      isomorphic-git: 1.38.6
+      isomorphic-git: 1.38.8
       octokit: 3.1.2
       pako: 1.0.11
       sha.js: 2.4.12
@@ -2389,7 +2389,7 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isomorphic-git@1.38.6:
+  isomorphic-git@1.38.8:
     dependencies:
       async-lock: 1.4.1
       clean-git-ref: 2.0.1
