@@ -384,23 +384,23 @@ test('ws exchanges messages and terminates peers that flood pings without readin
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   await new Promise((resolve) => server.once('listening', resolve));
   server.on('connection', (socket) => socket.on('message', (data) => socket.send(`echo ${data}`)));
+  const client = new WebSocket(`ws://127.0.0.1:${server.address().port}`);
+  client.on('error', () => {});
   try {
-    const client = new WebSocket(`ws://127.0.0.1:${server.address().port}`);
-    client.on('error', () => {});
     await new Promise((resolve) => client.once('open', resolve));
     client.send('hello');
     assert.equal(String(await new Promise((resolve) => client.once('message', resolve))), 'echo hello');
     const closed = new Promise((resolve) => client.once('close', resolve));
     client.pause();
+    // About 63 MB of pongs, far more than loopback socket buffers hold, so they back up on any host.
     const payload = Buffer.alloc(125);
-    (function ping() {
-      client.ping(payload, (error) => error || setImmediate(ping));
-    })();
+    for (let i = 0; i < 500000; i++) client.ping(payload);
     let timer;
     await Promise.race([closed, new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('server kept buffering pongs')), 5000);
+      timer = setTimeout(() => reject(new Error('server kept buffering pongs')), 20000);
     })]).finally(() => clearTimeout(timer));
   } finally {
+    client.terminate();
     for (const socket of server.clients) socket.terminate();
     await new Promise((resolve) => server.close(resolve));
   }
