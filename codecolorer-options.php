@@ -27,6 +27,8 @@ if (!defined('ABSPATH')) {
 
 class CodeColorerOptions
 {
+    const MAX_TAB_SIZE = 32;
+
     const SAFE_DIMENSION_PATTERN = '/^\d+(?:\.\d+)?(?:%|em|rem|px|vh|vw)?$/';
 
     public static function getThemes()
@@ -202,6 +204,7 @@ class CodeColorerOptions
         } else {
             $options['tab_size'] = intval($options['tab_size']);
         }
+        $options['tab_size'] = min($options['tab_size'], self::MAX_TAB_SIZE);
 
         // Line numbers (bool)
         if (!isset($options['line_numbers'])) {
@@ -308,7 +311,7 @@ class CodeColorerOptions
             return 4;
         }
 
-        return $value;
+        return min($value, self::MAX_TAB_SIZE);
     }
 
     public static function sanitizeDimensionOption($value)

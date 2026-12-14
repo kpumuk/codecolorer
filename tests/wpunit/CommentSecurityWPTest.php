@@ -485,4 +485,55 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
         preg_match_all('#<[^>]*>#', $html, $m);
         return $m[0];
     }
+
+    public function resourcePayloads()
+    {
+        return array(
+            'huge highlight range' => array('[cc highlight="1-9000000"]x[/cc]'),
+            'huge tab size' => array("[cc tab_size=\"20000000\"]a\tb[/cc]"),
+            'large tab size' => array("[cc tab_size=\"200000\"]a\tb[/cc]"),
+            'unknown language' => array('[cc lang="nosuchlang"]x[/cc]'),
+        );
+    }
+
+    /**
+     * @dataProvider resourcePayloads
+     */
+    public function test_held_comment_options_cannot_exhaust_resources($payload)
+    {
+        // Core skips its link check, which renders the comment, when every
+        // comment is held, so the first render is the moderator's.
+        update_option('comment_moderation', '1');
+        $post_id = self::factory()->post->create(array('post_status' => 'publish', 'comment_status' => 'open'));
+        $comment_id = wp_new_comment(
+            wp_slash(
+                array(
+                    'comment_post_ID' => $post_id,
+                    'comment_author' => 'CodeColorer Test',
+                    'comment_author_email' => 'codecolorer@example.com',
+                    'comment_author_url' => '',
+                    'comment_content' => $payload,
+                    'user_id' => 0,
+                    'comment_author_IP' => '127.0.0.1',
+                    'comment_agent' => 'phpunit',
+                )
+            ),
+            true
+        );
+        $this->assertNotWPError($comment_id);
+        $this->assertSame('0', get_comment($comment_id)->comment_approved);
+
+        // The CLI has no memory limit; use the one a site runs with.
+        $limit = ini_set('memory_limit', '128M');
+        try {
+            $rendered = $this->renderComment($comment_id);
+        } finally {
+            ini_set('memory_limit', $limit);
+        }
+
+        $this->assertStringContainsString('codecolorer-container', $rendered);
+        $this->assertLessThan(2000, strlen($rendered));
+        $this->assertStringNotContainsString('GeSHi Error', $rendered);
+        $this->assertStringNotContainsString(ABSPATH, $rendered);
+    }
 }

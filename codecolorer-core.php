@@ -490,6 +490,10 @@ class CodeColorer
         $geshi = $this->geshi;
         $geshi->set_source($content);
         $geshi->set_language($options['lang']);
+        if ($geshi->error()) {
+            // GeSHi's error names the server path; show plain text instead.
+            $geshi->set_language('text', true);
+        }
         $geshi->set_overall_class('codecolorer');
         $geshi->set_tab_width($options['tab_size']);
         if (!is_feed()) {
@@ -508,19 +512,7 @@ class CodeColorer
             $geshi->enable_keyword_links(false);
         }
         if (isset($options['highlight'])) {
-            $hlines = explode(',', $options['highlight']);
-            $highlight = array(); /* Empty array to store processed line numbers*/
-            foreach ($hlines as $v) {
-                list($from, $to) = array_pad(explode('-', $v, 2), 2, null);
-                if (is_null($to)) {
-                    $to = $from;
-                }
-                for ($i = $from; $i <= $to; $i++) {
-                    array_push($highlight, $i);
-                }
-            }
-            /* Sort the array in ascending numerical order */
-            sort($highlight);
+            $highlight = $this->highlightedLines($options['highlight'], substr_count($content, "\n") + 1);
             $geshi->highlight_lines_extra($highlight);
             $geshi->set_highlight_lines_extra_style('background-color:#ffff66');
         }
@@ -547,6 +539,36 @@ class CodeColorer
         }
 
         return $result;
+    }
+
+    /**
+     * Turn a `highlight` option such as "1,3-5" into the sorted line numbers
+     * it names, limited to the block's $numLines lines.
+     */
+    private function highlightedLines($highlight, $numLines)
+    {
+        $ranges = array();
+        foreach (explode(',', $highlight) as $range) {
+            list($from, $to) = array_pad(explode('-', $range, 2), 2, null);
+            $from = max(1, intval($from));
+            $to = min($numLines, is_null($to) ? $from : intval($to));
+            if ($from <= $to) {
+                $ranges[] = array($from, $to);
+            }
+        }
+        sort($ranges);
+
+        // Merge overlapping ranges so no line is listed twice.
+        $lines = array();
+        $next = 1;
+        foreach ($ranges as $range) {
+            for ($i = max($range[0], $next); $i <= $range[1]; $i++) {
+                $lines[] = $i;
+            }
+            $next = max($next, $range[1] + 1);
+        }
+
+        return $lines;
     }
 
     private function addContainer($html, $options, $numLines)
