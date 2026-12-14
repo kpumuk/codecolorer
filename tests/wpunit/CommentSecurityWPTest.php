@@ -313,7 +313,7 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
         $this->assertStringContainsString('<img src="https://example.com/cat.jpg"', $rendered);
     }
 
-    public function test_comment_file_attribute_reads_from_uploads_folder()
+    public function test_comment_file_attribute_is_ignored()
     {
         $post_id = self::factory()->post->create(
             array(
@@ -323,15 +323,37 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
         );
 
         $this->withUploadsFile('codecolorer-tests/comment-secret.txt', 'top-secret', function ($relative_path) use ($post_id) {
-            $payload = '[cc file="' . $relative_path . '"][/cc]';
+            $payload = '[cc file="' . $relative_path . '"][/cc] <code file="' . $relative_path . '"></code>';
 
             $comment_id = $this->createApprovedComment($post_id, $payload);
-            $comment = get_comment($comment_id);
-            $rendered = $this->renderComment($comment_id);
+            $raw_id = $this->createRawComment($post_id, $payload);
 
-            $this->assertSame('[cc escaped="true" file="' . $relative_path . '"][/cc]', $comment->comment_content);
-            $this->assertStringContainsString('top-secret', $rendered);
+            $this->assertStringNotContainsString('file=', get_comment($comment_id)->comment_content);
+            $this->assertStringNotContainsString('top-secret', $this->renderComment($comment_id));
+            $this->assertStringNotContainsString('top-secret', $this->renderComment($raw_id));
+            $this->assertStringNotContainsString('file=', get_comment_text($raw_id));
         });
+    }
+
+    public function test_post_file_attribute_reads_only_from_uploads_folder()
+    {
+        $this->withUploadsFile('codecolorer-tests/post-code.txt', 'post-code', function ($relative_path) {
+            $this->assertStringContainsString('post-code', $this->renderContent('[cc file="' . $relative_path . '"][/cc]'));
+        });
+
+        $uploads = wp_upload_dir();
+        $sibling = $uploads['basedir'] . '-codecolorer-sibling';
+        wp_mkdir_p($sibling);
+        file_put_contents($sibling . '/secret.txt', 'sibling-secret');
+        try {
+            $rendered = $this->renderContent('[cc file="../' . basename($sibling) . '/secret.txt"][/cc]');
+        } finally {
+            unlink($sibling . '/secret.txt');
+            rmdir($sibling);
+        }
+
+        $this->assertStringNotContainsString('sibling-secret', $rendered);
+        $this->assertStringContainsString('not in uploads folder', $rendered);
     }
 
     public function storedXssPayloads()

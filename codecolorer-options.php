@@ -85,13 +85,14 @@ class CodeColorerOptions
 
     /**
      * Options a comment keeps when it is saved: known option names, other
-     * than `escaped`, whose values hold no markup, quotes, or brackets.
+     * than `escaped` and `file`, whose values hold no markup, quotes, or
+     * brackets.
      */
     public static function parseStoredOptions($opts)
     {
         $names = array(
             'lang', 'enabled', 'no_cc', 'nowrap', 'noborder', 'strict', 'inline', 'tab_size', 'line_numbers',
-            'first_line', 'no_links', 'lines', 'width', 'height', 'rss_width', 'class', 'theme', 'highlight', 'file',
+            'first_line', 'no_links', 'lines', 'width', 'height', 'rss_width', 'class', 'theme', 'highlight',
         );
         $options = array();
         foreach (self::matchOptions($opts) as $name => $value) {

@@ -50,7 +50,8 @@ class CodeColorer
 
     /**
      * Search content for code tags and replace it. $comment says whether the
-     * content is a comment, whose code blocks are stored in an exact form.
+     * content is a comment, whose code blocks are stored in an exact form and
+     * may not load files.
      */
     public function beforeHighlightCodeBlock($content, $comment = false)
     {
@@ -98,6 +99,7 @@ class CodeColorer
      */
     public function beforeHighlightComment($content, $comment = null)
     {
+        // Visitors must not read files from the server.
         return $this->filterCommentHtml($this->beforeHighlightCodeBlock($content, true), $comment);
     }
 
@@ -417,13 +419,15 @@ class CodeColorer
         $options = CodeColorerOptions::parseOptions($opts, $suffix);
 
         // Load code from a file
-        if (isset($options['file'])) {
+        if (isset($options['file']) && !$comment) {
             $uploadPath = wp_upload_dir();
             $baseDir = realpath($uploadPath['basedir']);
             $filePath = realpath(path_join($baseDir, $options['file']));
             # Security check: do not allow to display arbitrary files, only the ones from
-            # uploads folder.
-            if (false === $filePath || 0 !== strncmp($baseDir, $filePath, strlen($baseDir)) || !is_file($filePath)) {
+            # uploads folder. The trailing separator keeps out sibling folders
+            # whose names start with the uploads folder's name.
+            $basePrefix = rtrim((string) $baseDir, '/\\') . DIRECTORY_SEPARATOR;
+            if (false === $baseDir || false === $filePath || 0 !== strncmp($basePrefix, $filePath, strlen($basePrefix)) || !is_file($filePath)) {
                 $text = 'Specified file is not in uploads folder, does not exists, or not a file.';
                 $options['lang'] = 'text';
             } else {
