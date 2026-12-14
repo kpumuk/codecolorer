@@ -37,14 +37,14 @@ You can also use suffix shortcodes such as `[cc_php]...[/cc_php]` or
 
 * `lang`: language slug such as `php`, `javascript`, `ruby`, or `css`.
 * `line_numbers`: show or hide line numbers.
-* `tab_size`: spaces per tab character.
+* `tab_size`: spaces per tab character, from 1 to 32.
 * `lines` and `height`: control when vertical scrolling starts.
 * `width` and `rss_width`: set block width on the site and in feeds.
 * `theme`: choose a bundled theme such as `blackboard` or `solarized-dark`.
 * `highlight`: highlight specific lines or ranges such as `1,5,8-11`.
 * `escaped`: decode HTML entities before highlighting.
 * `class`: append custom CSS classes to the wrapper element.
-* `file`: load code from a path relative to the WordPress uploads directory for trusted content.
+* `file`: load code from a path relative to the WordPress uploads directory. Works in posts and pages; comments ignore it.
 
 Always quote attribute values. Boolean attributes accept `true`/`false`,
 `on`/`off`, or `1`/`0`. See [readme.txt](readme.txt) for the full parameter
@@ -71,7 +71,7 @@ The `wp-env` setup provides a local WordPress instance for plugin development an
 
 ## Releases
 
-WordPress.org releases are tag-driven. Create a plain Git tag such as `0.12.1`; do not use a `v` prefix.
+WordPress.org releases are tag-driven. Create a plain Git tag such as `0.13.0`; do not use a `v` prefix.
 
 The GitHub release workflow builds from the tag, applies [`.distignore`](.distignore),
 publishes the plugin to WordPress.org SVN `trunk/`, and creates the matching SVN
