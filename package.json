@@ -9,10 +9,14 @@
     "overrides": {
       "@wordpress/env>simple-git": "4.0.2",
       "@wordpress/env>js-yaml": "4.3.2",
-      "@php-wasm/cli-util>fast-xml-parser": "5.12.0",
+      "@wordpress/env>cross-spawn": "7.1.2",
+      "@php-wasm/cli-util>fast-xml-parser": "5.12.1",
+      "@php-wasm/node>ws": "8.23.1",
+      "@php-wasm/xdebug-bridge>ws": "8.23.1",
       "@wp-playground/storage>isomorphic-git": "1.38.8",
       "express>qs": "6.16.1",
-      "rimraf>glob": "14.0.2"
+      "glob>minimatch": "11.0.10",
+      "rimraf>glob": "14.0.8"
     },
     "patchedDependencies": {
       "@wordpress/env@11.17.0": "patches/@wordpress__env@11.17.0.patch",

@@ -18,14 +18,15 @@ const qs = expressRequire('qs');
 const storageRequire = createRequire(playgroundRequire.resolve('@wp-playground/storage'));
 const isomorphicGit = storageRequire('isomorphic-git');
 const cliUtilRequire = createRequire(playgroundRequire.resolve('@php-wasm/cli-util'));
-const { XMLParser } = cliUtilRequire('fast-xml-parser');
+const { XMLParser, XMLValidator } = cliUtilRequire('fast-xml-parser');
+const { WebSocket, WebSocketServer } = createRequire(playgroundRequire.resolve('@php-wasm/node'))('ws');
 const blueprintsRequire = createRequire(playgroundRequire.resolve('@wp-playground/blueprints'));
 const Ajv = blueprintsRequire('ajv');
 const ajvRequire = createRequire(blueprintsRequire.resolve('ajv'));
 const uri = ajvRequire('fast-uri');
 const rimrafRequire = createRequire(envRequire.resolve('rimraf'));
 const { glob } = rimrafRequire('glob');
-const { Minimatch } = createRequire(rimrafRequire.resolve('glob'))('minimatch');
+const { Minimatch, escape, minimatch } = createRequire(rimrafRequire.resolve('glob'))('minimatch');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'codecolorer-dependencies-'));
 after(() => fs.rmSync(directory, { recursive: true, force: true }));
 
@@ -36,11 +37,10 @@ function git(cwd, ...args) {
 }
 
 test('minimatch bounds globstar-parent pattern amplification', () => {
+  const options = { optimizationLevel: 2, braceExpandMax: 64 };
+  assert.equal(new Minimatch(Array(6).fill('**/../a/b').join('/'), options).set.length, 64);
   for (const count of [7, 8]) {
-    const pattern = Array(count).fill('**/../a/b').join('/');
-    assert.equal(new Minimatch(pattern, {
-      optimizationLevel: 2, braceExpandMax: 64,
-    }).set.length, 64);
+    assert.throws(() => new Minimatch(Array(count).fill('**/../a/b').join('/'), options), RangeError);
   }
   const matcher = new Minimatch('**/../a/b/**/../c/d', { optimizationLevel: 2 });
   assert.equal(matcher.match('../a/b/../c/d'), true);
@@ -71,6 +71,25 @@ test('glob stops filesystem traversal after cancellation', async () => {
     cwd: root, signal: controller.signal, fs: filesystem,
   }), (error) => error === reason);
   assert.equal(reads, 1);
+});
+
+test('minimatch compiles long wildcard patterns quickly and escapes leading ! and #', () => {
+  const started = process.hrtime.bigint();
+  const matcher = new Minimatch(Array(16000).fill('*').join('/'));
+  assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 1000);
+  assert.equal(matcher.match(Array(16000).fill('x').join('/')), true);
+  for (const literal of ['!secret.txt', '#notes.md']) {
+    assert.equal(minimatch(literal, escape(literal)), true, literal);
+    assert.equal(minimatch('passwd', escape(literal)), false, literal);
+  }
+});
+
+test('glob honors root-anchored ignore patterns when the root contains braces', async () => {
+  const root = path.join(directory, 'brace-{7,8}');
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, 'secret.txt'), 'secret');
+  fs.writeFileSync(path.join(root, 'public.txt'), 'public');
+  assert.deepEqual(await glob('*.txt', { cwd: root, root, ignore: ['/secret.txt'] }), ['public.txt']);
 });
 
 test('wp-env rimraf preserves literal paths and explicit glob cleanup', async () => {
@@ -308,6 +327,13 @@ test('fast-xml-parser rejects unterminated stop-node tags without quadratic resc
   });
 });
 
+test('fast-xml-parser validates stray attribute equals signs in linear time', () => {
+  const started = process.hrtime.bigint();
+  assert.notEqual(XMLValidator.validate(`<a ${' '.repeat(80000)}=>`), true);
+  assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 1000);
+  assert.equal(XMLValidator.validate('<a  href="x"  title="y">b</a>'), true);
+});
+
 test('Playground still merges Xdebug servers into PhpStorm workspace XML', () => {
   const xml = playgroundRequire('@php-wasm/cli-util').updatePhpStormWorkspaceConfig([
     '<?xml version="1.0" encoding="UTF-8"?>', '<project version="4">',
@@ -352,4 +378,30 @@ test('Ajv still resolves relative schema references and validates ordinary data'
   assert.equal(validate({ count: 2 }), true);
   assert.equal(validate({ count: 0 }), false);
   assert.equal(validate({ count: '2' }), false);
+});
+
+test('ws exchanges messages and terminates peers that flood pings without reading pongs', async () => {
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await new Promise((resolve) => server.once('listening', resolve));
+  server.on('connection', (socket) => socket.on('message', (data) => socket.send(`echo ${data}`)));
+  const client = new WebSocket(`ws://127.0.0.1:${server.address().port}`);
+  client.on('error', () => {});
+  try {
+    await new Promise((resolve) => client.once('open', resolve));
+    client.send('hello');
+    assert.equal(String(await new Promise((resolve) => client.once('message', resolve))), 'echo hello');
+    const closed = new Promise((resolve) => client.once('close', resolve));
+    client.pause();
+    // About 63 MB of pongs, far more than loopback socket buffers hold, so they back up on any host.
+    const payload = Buffer.alloc(125);
+    for (let i = 0; i < 500000; i++) client.ping(payload);
+    let timer;
+    await Promise.race([closed, new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('server kept buffering pongs')), 20000);
+    })]).finally(() => clearTimeout(timer));
+  } finally {
+    client.terminate();
+    for (const socket of server.clients) socket.terminate();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
