@@ -21,7 +21,7 @@
     "wp-env:destroy": "wp-env destroy",
     "wp-env:update": "wp-env start --update",
     "wp-env:xdebug": "wp-env start --xdebug",
-    "wp-env:php": "wp-env run cli --env-cwd=wp-content/plugins/codecolorer php -v",
-    "wp-env:phpunit": "wp-env run cli --env-cwd=wp-content/plugins/codecolorer phpunit"
+    "wp-env:php": "wp-env run cli --env-cwd=wp-content/plugins/$(basename \"$PWD\") php -v",
+    "wp-env:phpunit": "wp-env run cli --env-cwd=wp-content/plugins/$(basename \"$PWD\") vendor/bin/phpunit --configuration tests/phpunit9.xml"
   }
 }
