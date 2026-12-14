@@ -16,6 +16,23 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
         $this->assertStringContainsString('&lt;/', $rendered);
     }
 
+    /**
+     * Assert that HTML has an image with this src. Kses may reorder
+     * attributes and close the tag differently between WordPress versions.
+     */
+    private function assertHasImage($src, $html)
+    {
+        $processor = new WP_HTML_Tag_Processor($html);
+        while ($processor->next_tag('img')) {
+            if ($src === $processor->get_attribute('src')) {
+                $this->addToAssertionCount(1);
+                return;
+            }
+        }
+
+        $this->fail("No image with src {$src} in:\n{$html}");
+    }
+
     private function withUploadsFile($relative_path, $contents, $callback)
     {
         $uploads = wp_upload_dir();
@@ -191,7 +208,7 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
         );
         $rendered = $this->renderComment($comment_id);
 
-        $this->assertStringContainsString('<img src="https://example.com/a.png"', $rendered);
+        $this->assertHasImage('https://example.com/a.png', $rendered);
         $this->assertStringContainsString('codecolorer-container', $rendered);
     }
 
@@ -310,7 +327,7 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
         $rendered = $this->renderComment($comment_id);
         remove_filter('codecolorer_comment_allowed_html', $allow_img);
 
-        $this->assertStringContainsString('<img src="https://example.com/cat.jpg"', $rendered);
+        $this->assertHasImage('https://example.com/cat.jpg', $rendered);
     }
 
     public function test_comment_file_attribute_is_ignored()
