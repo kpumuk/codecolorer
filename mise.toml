@@ -1,8 +1,8 @@
 [tools]
 php = "8.2"
-composer = "2.8.12"
-node = "22.18.0"
-pnpm = "10.32.1"
+composer = "2.11.4"
+node = "22.24.0"
+pnpm = "10.34.10"
 
 [tasks.bootstrap]
 description = "Install PHP and Node dependencies for local development"

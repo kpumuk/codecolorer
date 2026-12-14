@@ -1,7 +1,7 @@
 {
   "name": "codecolorer",
   "private": true,
-  "packageManager": "pnpm@10.32.1",
+  "packageManager": "pnpm@10.34.10",
   "devDependencies": {
     "@wordpress/env": "12.3.0"
   },
