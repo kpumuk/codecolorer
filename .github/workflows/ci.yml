@@ -121,6 +121,7 @@ jobs:
           - "6.9"
           - "7.0"
           - "7.1"
+          - "7.2"
 
     name: WordPress ${{ matrix.wordpress }}
 
