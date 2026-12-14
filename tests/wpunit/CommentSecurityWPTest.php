@@ -53,7 +53,7 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
         $comment = get_comment($comment_id);
         $rendered = $this->renderComment($comment_id);
 
-        $this->assertSame($payload, $comment->comment_content);
+        $this->assertSame('[cc escaped="true"]function x(){return 1;}[/cc]', $comment->comment_content);
         $this->assertStringNotContainsString('<script>', $rendered);
         $this->assertStringNotContainsString('codecolorer_poc', $rendered);
         $this->assertStringContainsString('function x(){return 1;}', $rendered);
@@ -90,7 +90,7 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
         $comment = get_comment($comment_id);
         $rendered = $this->renderComment($comment_id);
 
-        $this->assertSame($payload, $comment->comment_content);
+        $this->assertSame('[cc_php escaped="true"]&lt;b&gt;tag&lt;/b&gt;[/cc_php]', $comment->comment_content);
         $this->assertRenderedLiteralHtmlIsPreserved($rendered, 'tag');
     }
 
@@ -108,7 +108,7 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
         $comment = get_comment($comment_id);
         $rendered = $this->renderComment($comment_id);
 
-        $this->assertSame($payload, $comment->comment_content);
+        $this->assertSame('[cci_php escaped="true"]&lt;b&gt;tag&lt;/b&gt;[/cci_php]', $comment->comment_content);
         $this->assertRenderedLiteralHtmlIsPreserved($rendered, 'tag');
     }
 
@@ -140,9 +140,11 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
         $payload = '<a title="[cc]x[/cc]">q</a> <a href="https://x.test/ onmouseover=alert(1) x=">r</a>';
 
         $comment_id = $this->createApprovedComment($post_id, $payload);
-        $rendered = $this->renderComment($comment_id);
+        $comment = get_comment($comment_id);
 
-        $this->assertStringNotContainsString('title="', $rendered);
+        $this->assertStringContainsString('title=""', $comment->comment_content);
+        $this->assertNoLiveMarkup($comment->comment_content);
+        $this->assertNoLiveMarkup($this->renderComment($comment_id));
     }
 
     public function test_html_after_comment_edit_is_filtered_on_display()
@@ -226,7 +228,7 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
                 'comment_status' => 'open',
             )
         );
-        $comment_id = $this->createApprovedComment($post_id, '[c<x>c]a <code>[/cc]<span class="wp-note-mention user-1 screen-reader-text">b</span></code>');
+        $comment_id = $this->createRawComment($post_id, '[cc]a <code>[/cc]<span class="wp-note-mention user-1 screen-reader-text">b</span></code>');
         $rendered = $this->renderComment($comment_id);
 
         $this->assertStringNotContainsString('screen-reader-text', $rendered);
@@ -240,7 +242,7 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
                 'comment_status' => 'open',
             )
         );
-        $comment_id = $this->createApprovedComment($post_id, '[c<x>c]a <code>[/cc]<a href="https://example.com/" rel="author">b</a></code>');
+        $comment_id = $this->createRawComment($post_id, '[cc]a <code>[/cc]<a href="https://example.com/" rel="author">b</a></code>');
         $rendered = $this->renderComment($comment_id);
 
         $this->assertStringContainsString('nofollow ugc"', $rendered);
@@ -327,8 +329,138 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
             $comment = get_comment($comment_id);
             $rendered = $this->renderComment($comment_id);
 
-            $this->assertSame($payload, $comment->comment_content);
+            $this->assertSame('[cc escaped="true" file="' . $relative_path . '"][/cc]', $comment->comment_content);
             $this->assertStringContainsString('top-secret', $rendered);
         });
+    }
+
+    public function storedXssPayloads()
+    {
+        return array(
+            'img inside code tag' => array('<code><img src=x onerror="document.title=\'CC_XSS_A\'"></code>'),
+            'img inside shortcode' => array('[cc]<img src=x onerror="document.title=\'CC_XSS_B\'">[/cc]'),
+            'code tag attributes' => array('<code onmouseover="document.title=\'CC_XSS_C\'" style="position:fixed;inset:0;z-index:99999">hover me</code>'),
+            'shortcode option text' => array('[cc class=\'"><script>document.title="CC_XSS_D"</script><div \']x[/cc]'),
+            'block inside attribute' => array('<a href="https://example.com/" title=\'[cc " onmouseover="document.title=1" x="]x[/cc]\'>q</a>'),
+        );
+    }
+
+    /**
+     * @dataProvider storedXssPayloads
+     */
+    public function test_stored_comment_code_blocks_are_inert($payload)
+    {
+        $post_id = self::factory()->post->create(array('post_status' => 'publish', 'comment_status' => 'open'));
+        $comment_id = $this->createApprovedComment($post_id, $payload);
+        $comment = get_comment($comment_id);
+
+        $this->assertNoLiveMarkup($comment->comment_content);
+        $this->assertStringNotContainsString('CC_XSS', implode(' ', $this->tagsOf($comment->comment_content)));
+        $this->assertNoLiveMarkup(get_comment_text($comment));
+        $this->assertNoLiveMarkup($this->renderLatestComments());
+        $this->assertNoLiveMarkup($this->renderComment($comment_id));
+
+        // Saving the stored text again, as a moderator's edit does, changes nothing.
+        wp_update_comment(wp_slash(array('comment_ID' => $comment_id, 'comment_content' => $comment->comment_content)));
+        $this->assertSame($comment->comment_content, get_comment($comment_id)->comment_content);
+    }
+
+    /**
+     * Comment text as CodeColorer 0.12.1 stored the payloads above.
+     */
+    public function rawStoredPayloads()
+    {
+        $payloads = $this->storedXssPayloads();
+        $payloads['block inside attribute'] = array('<a href="https://example.com/" title="[cc " onmouseover="document.title=1" x="]x[/cc]" rel="nofollow ugc">q</a>');
+
+        return $payloads;
+    }
+
+    /**
+     * @dataProvider rawStoredPayloads
+     */
+    public function test_comments_stored_raw_by_old_versions_are_neutralized_on_read($payload)
+    {
+        $post_id = self::factory()->post->create(array('post_status' => 'publish', 'comment_status' => 'open'));
+        $comment_id = $this->createRawComment($post_id, $payload);
+
+        $this->assertNoLiveMarkup(get_comment_text($comment_id));
+        $this->assertNoLiveMarkup($this->renderLatestComments());
+        $this->assertNoLiveMarkup($this->renderComment($comment_id));
+    }
+
+    public function test_old_raw_comment_displays_as_before()
+    {
+        $post_id = self::factory()->post->create(array('post_status' => 'publish', 'comment_status' => 'open'));
+        $comment_id = $this->createRawComment($post_id, 'See [cc lang="php"]<?php echo "<b>" . $a[1]; ?>[/cc] here');
+
+        $rendered = $this->renderComment($comment_id);
+
+        $this->assertStringContainsString('codecolorer-container php', $rendered);
+        $this->assertSame('<?php echo "<b>" . $a[1]; ?>', $this->displayedCode($rendered));
+    }
+
+    public function exactCodeCases()
+    {
+        $code = "<?php echo \"a&b\" . 'c' . '&lt;&amp;&#65;&#x263A;' . \$x[0]; // [/c] [b] <b>\u{00FC} \u{65E5}\u{672C} ?>";
+
+        return array(
+            'shortcode' => array('[cc lang="php"]%s[/cc]', $code),
+            'shortcode with line numbers' => array('[cc lang="php" line_numbers="true"]%s[/cc]', $code),
+            'suffixed inline shortcode' => array('[cci_php]%s[/cci_php]', $code),
+            'suffixed block shortcode' => array('[ccn_php]%s[/ccn_php]', $code),
+            'code tag' => array('<code lang="php">%s</code>', $code),
+            'escaped shortcode keeps entities once decoded' => array('[cc escaped="true" lang="php"]&amp;#65; &lt;b&gt;[/cc]', '&#65; <b>'),
+        );
+    }
+
+    /**
+     * @dataProvider exactCodeCases
+     */
+    public function test_comment_code_is_displayed_exactly_as_typed($template, $expected)
+    {
+        $post_id = self::factory()->post->create(array('post_status' => 'publish', 'comment_status' => 'open'));
+        $payload = false === strpos($template, '%s') ? $template : sprintf($template, $expected);
+        $comment_id = $this->createApprovedComment($post_id, $payload);
+
+        $rendered = $this->renderComment($comment_id);
+        $this->assertSame($expected, $this->displayedCode($rendered));
+        if (false !== strpos($template, 'line_numbers') || false !== strpos($template, 'ccn_')) {
+            $this->assertStringContainsString('line-numbers', $rendered);
+        }
+
+        $comment = get_comment($comment_id);
+        wp_update_comment(wp_slash(array('comment_ID' => $comment_id, 'comment_content' => $comment->comment_content)));
+        $this->assertSame($comment->comment_content, get_comment($comment_id)->comment_content);
+        $this->assertSame($expected, $this->displayedCode($this->renderComment($comment_id)));
+    }
+
+    public function test_post_escaped_block_keeps_legacy_decoding()
+    {
+        // The readme taught this double-encoded form for showing a shortcode.
+        $rendered = $this->renderContent('[cce_bash]&amp;#91;cc lang="html"]&lt;b&gt;&amp;#91;/cc][/cce_bash]');
+
+        $this->assertSame('[cc lang="html"]<b>[/cc]', $this->displayedCode($rendered));
+    }
+
+    /**
+     * Text of the highlighted code in rendered HTML, without line numbers.
+     */
+    private function displayedCode($html)
+    {
+        $html = preg_replace('#<td class="line-numbers">.*?</td>#s', '', $html);
+        if (preg_match('#<(?:div|span) class="[a-z0-9]+ codecolorer"[^>]*>(.*)</(?:div|span)></(?:div|code)>#s', $html, $m)
+            || preg_match('#<span class="[a-z0-9]+">(.*)</span></code>#s', $html, $m)) {
+            $html = $m[1];
+        }
+        $html = str_replace(array('<br />', '&nbsp;'), array("\n", ' '), $html);
+
+        return html_entity_decode(wp_strip_all_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+
+    private function tagsOf($html)
+    {
+        preg_match_all('#<[^>]*>#', $html, $m);
+        return $m[0];
     }
 }

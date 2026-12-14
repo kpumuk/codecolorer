@@ -119,6 +119,7 @@ class CodeColorerLoader
         // Code protection filters
         add_filter('pre_comment_content', array('CodeColorerLoader', 'callBeforeProtectComment'), -1000);
         add_filter('pre_comment_content', array('CodeColorerLoader', 'callAfterProtectComment'), 1000);
+        add_filter('get_comment_text', array('CodeColorerLoader', 'callNeutralizeCommentText'), -1000, 2);
 
         // TablePress support
         add_filter('tablepress_cell_content', array('CodeColorerLoader', 'callBeforeHighlightCodeBlock'), -1000, 1);
@@ -400,6 +401,15 @@ class CodeColorerLoader
         $codecolorer = &CodeColorer::getInstance();
         if (null !== $codecolorer) {
             return $codecolorer->afterProtectComment($content);
+        }
+        return $content;
+    }
+
+    public static function callNeutralizeCommentText($content, $comment = null)
+    {
+        $codecolorer = &CodeColorer::getInstance();
+        if (null !== $codecolorer) {
+            return $codecolorer->neutralizeCommentText($content, $comment);
         }
         return $content;
     }

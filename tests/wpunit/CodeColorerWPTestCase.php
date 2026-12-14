@@ -68,6 +68,46 @@ abstract class CodeColorerWPTestCase extends WP_UnitTestCase
         return $comment_id;
     }
 
+    /**
+     * Store a comment without the save filters, the way CodeColorer 0.12.1
+     * and earlier left code blocks.
+     */
+    protected function createRawComment($post_id, $content)
+    {
+        return self::factory()->comment->create(
+            array(
+                'comment_post_ID' => $post_id,
+                'comment_content' => $content,
+                'comment_approved' => 1,
+            )
+        );
+    }
+
+    /**
+     * Render a Latest Comments block that prints whole comments.
+     */
+    protected function renderLatestComments()
+    {
+        return do_blocks('<!-- wp:latest-comments {"commentsToShow":50,"displayContent":"full","displayAvatar":false} /-->');
+    }
+
+    /**
+     * Assert that HTML has no script, image, or inline style, and no event
+     * handler attribute.
+     */
+    protected function assertNoLiveMarkup($html)
+    {
+        $processor = new WP_HTML_Tag_Processor($html);
+        while ($processor->next_tag()) {
+            $tag = $processor->get_tag();
+            $this->assertNotContains($tag, array('SCRIPT', 'IMG', 'IFRAME', 'SVG'), $html);
+            $this->assertSame(array(), (array) $processor->get_attribute_names_with_prefix('on'), $html);
+            if ('CODE' === $tag || 'A' === $tag) {
+                $this->assertNull($processor->get_attribute('style'), $html);
+            }
+        }
+    }
+
     protected function renderComment($comment_id)
     {
         $comment = get_comment($comment_id);

@@ -67,7 +67,11 @@ class CodeColorerOptions
         );
     }
 
-    public static function parseOptions($opts, $suffix = '')
+    /**
+     * Split an option string such as ` lang="php" tab_size='2'` into names
+     * and values. A later option overrides an earlier one with the same name.
+     */
+    protected static function matchOptions($opts)
     {
         $opts = str_replace(array("\\\"", "\\\'"), array ("\"", "\'"), $opts);
         preg_match_all('#([a-z_-]*?)\s*=\s*(["\'])(.*?)\2#i', $opts, $matches, PREG_SET_ORDER);
@@ -76,7 +80,32 @@ class CodeColorerOptions
             $options[$matches[$i][1]] = $matches[$i][3];
         }
 
-        $options = self::populateDefaultValues($options);
+        return $options;
+    }
+
+    /**
+     * Options a comment keeps when it is saved: known option names, other
+     * than `escaped`, whose values hold no markup, quotes, or brackets.
+     */
+    public static function parseStoredOptions($opts)
+    {
+        $names = array(
+            'lang', 'enabled', 'no_cc', 'nowrap', 'noborder', 'strict', 'inline', 'tab_size', 'line_numbers',
+            'first_line', 'no_links', 'lines', 'width', 'height', 'rss_width', 'class', 'theme', 'highlight', 'file',
+        );
+        $options = array();
+        foreach (self::matchOptions($opts) as $name => $value) {
+            if (in_array($name, $names, true) && preg_match('#^[A-Za-z0-9 _.,%\#+/-]*\z#', $value)) {
+                $options[$name] = $value;
+            }
+        }
+
+        return $options;
+    }
+
+    public static function parseOptions($opts, $suffix = '')
+    {
+        $options = self::populateDefaultValues(self::matchOptions($opts));
 
         list($modes, $lang) = array_pad(explode('_', $suffix, 2), 2, null);
         if (null !== ($mode = self::parseMode($modes, 'i'))) {

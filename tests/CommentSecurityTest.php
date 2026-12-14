@@ -86,7 +86,7 @@ class CommentSecurityTest extends CodeColorerTestCase {
         $submitted = codecolorer_simulate_comment_submission($payload);
         $rendered = codecolorer_render_comment($submitted);
 
-        $this->assertSame($payload, $submitted);
+        $this->assertSame('[cc_php escaped="true"]&lt;b&gt;tag&lt;/b&gt;[/cc_php]', $submitted);
         $this->assertRenderedLiteralHtmlIsPreserved($rendered, 'tag');
     }
 
@@ -95,7 +95,7 @@ class CommentSecurityTest extends CodeColorerTestCase {
         $submitted = codecolorer_simulate_comment_submission($payload);
         $rendered = codecolorer_render_comment($submitted);
 
-        $this->assertSame($payload, $submitted);
+        $this->assertSame('[cci_php escaped="true"]&lt;b&gt;tag&lt;/b&gt;[/cci_php]', $submitted);
         $this->assertRenderedLiteralHtmlIsPreserved($rendered, 'tag');
     }
 
@@ -107,7 +107,7 @@ class CommentSecurityTest extends CodeColorerTestCase {
             $submitted = codecolorer_simulate_comment_submission($payload);
             $rendered = codecolorer_render_comment($submitted);
 
-            $this->assertSame($payload, $submitted);
+            $this->assertSame('[cc escaped="true" file="secret.txt"][/cc]', $submitted);
             $this->assertStringContainsCompat('top-secret', $rendered);
         });
     }

@@ -48,21 +48,25 @@ class CodeColorer
         [/cc_php]
     ';
 
-    /** Search content for code tags and replace it */
-    public function beforeHighlightCodeBlock($content)
+    /**
+     * Search content for code tags and replace it. $comment says whether the
+     * content is a comment, whose code blocks are stored in an exact form.
+     */
+    public function beforeHighlightCodeBlock($content, $comment = false)
     {
         $helper = $this;
 
         $content = preg_replace_callback(
             '#(\s*)\[cc([^\s\]_]*(?:_[^\s\]]*)?)([^\]]*)\](.*?)\[/cc\2\](\s*)#si',
-            function ($matches) use ($helper, $content) {
+            function ($matches) use ($helper, $content, $comment) {
                 return $helper->performHighlightCodeBlock(
                     $matches[4],
                     $matches[3],
                     $content,
                     $matches[2],
                     $matches[1],
-                    $matches[5]
+                    $matches[5],
+                    $comment
                 );
             },
             $content
@@ -70,14 +74,15 @@ class CodeColorer
 
         $content = preg_replace_callback(
             '#(\s*)\<code(.*?)\>(.*?)\</code\>(\s*)#si',
-            function ($matches) use ($helper, $content) {
+            function ($matches) use ($helper, $content, $comment) {
                 return $helper->performHighlightCodeBlock(
                     $matches[3],
                     $matches[2],
                     $content,
                     '',
                     $matches[1],
-                    $matches[4]
+                    $matches[4],
+                    $comment
                 );
             },
             $content
@@ -93,8 +98,11 @@ class CodeColorer
      */
     public function beforeHighlightComment($content, $comment = null)
     {
-        $content = $this->beforeHighlightCodeBlock($content);
+        return $this->filterCommentHtml($this->beforeHighlightCodeBlock($content, true), $comment);
+    }
 
+    private function filterCommentHtml($content, $comment)
+    {
         if (is_object($comment) && !empty($comment->user_id) && user_can($comment->user_id, 'unfiltered_html')) {
             return $this->finishCommentTags(wp_kses_post($content), false);
         }
@@ -167,40 +175,243 @@ class CodeColorer
         return $content;
     }
 
+    /**
+     * Replace code blocks in a comment being saved with placeholders, so kses
+     * leaves the code alone. pre_comment_content passes slashed text.
+     */
     public function beforeProtectComment($content)
     {
-        $helper = $this;
-        $content = preg_replace_callback(
-            '#(\s*)(\[cc([^\s\]_]*(?:_[^\s\]]*)?)[^\]]*\].*?\[/cc\3\])(\s*)#si',
-            function ($matches) use ($helper, $content) {
-                return $helper->performProtectComment($matches[2], $content, $matches[1], $matches[4]);
-            },
-            $content
-        );
-        $content = preg_replace_callback(
-            '#(\s*)(\<code.*?\>.*?\</code\>)(\s*)#si',
-            function ($matches) use ($helper, $content) {
-                return $helper->performProtectComment($matches[2], $content, $matches[1], $matches[3]);
-            },
-            $content
-        );
-
-        return $content;
+        return $this->protectCodeBlocks($content, $this->comments, true);
     }
 
+    /**
+     * Put the code blocks back after kses, in their stored form.
+     */
     public function afterProtectComment($content)
     {
-        $content = str_replace(array_keys($this->comments), array_values($this->comments), $content);
+        $content = $this->restoreCodeBlocks($content, $this->comments, true);
         $this->comments = array();
 
         return $content;
     }
 
     /**
+     * Bring comment text into its stored form when it is read, for comments
+     * saved raw by CodeColorer 0.12.1 and earlier.
+     */
+    public function neutralizeCommentText($content, $comment = null)
+    {
+        if (false === stripos($content, '[cc') && false === stripos($content, '<code')) {
+            return $content;
+        }
+
+        $blocks = array();
+        $content = $this->protectCodeBlocks($content, $blocks, false);
+
+        return $this->restoreCodeBlocks($this->filterCommentHtml($content, $comment), $blocks, false);
+    }
+
+    /**
+     * Replace each `[cc]` and `<code>` block with a placeholder, and record the
+     * block's stored form in $blocks under that placeholder. The leftmost
+     * block wins, so a block never contains another.
+     */
+    private function protectCodeBlocks($content, &$blocks, $slashed)
+    {
+        $helper = $this;
+        $protected = preg_replace_callback(
+            '#\[cc([^\s\]_]*(?:_[^\s\]]*)?)([^\]]*)\](.*?)\[/cc\1\]|\<code(.*?)\>(.*?)\</code\>#si',
+            function ($matches) use ($helper, $content, &$blocks, $slashed) {
+                $parts = '[' === $matches[0][0]
+                    ? array('cc', $matches[1], $matches[2], $matches[3])
+                    : array('code', '', $matches[4], $matches[5]);
+                if ($slashed) {
+                    $parts = wp_unslash($parts);
+                }
+                $blockID = $helper->getBlockID($content, true, '', '');
+                $blocks[$blockID] = $helper->storedCodeBlock($parts[0], $parts[1], $parts[2], $parts[3]);
+
+                return $blockID;
+            },
+            $content
+        );
+
+        // When the pattern fails on unusual input, kses filters the whole text.
+        return null === $protected ? $content : $protected;
+    }
+
+    /**
+     * Put stored code blocks back where their placeholders are in text. A
+     * placeholder that kses left inside a tag, attribute, or HTML comment is
+     * removed instead, because a code block cannot be there.
+     */
+    private function restoreCodeBlocks($content, $blocks, $slashed)
+    {
+        if (empty($blocks)) {
+            return $content;
+        }
+
+        $inText = $slashed ? wp_slash($blocks) : $blocks;
+        $inTag = array_fill_keys(array_keys($blocks), '');
+
+        $result = '';
+        $offset = 0;
+        $length = strlen($content);
+        while ($offset < $length) {
+            $tagStart = strpos($content, '<', $offset);
+            if (false === $tagStart) {
+                $tagStart = $length;
+            }
+            $result .= strtr(substr($content, $offset, $tagStart - $offset), $inText);
+            if ($tagStart === $length) {
+                break;
+            }
+            $tagEnd = self::htmlMarkupEnd($content, $tagStart);
+            $result .= strtr(substr($content, $tagStart, $tagEnd - $tagStart), $inTag);
+            $offset = $tagEnd;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Find where the markup that starts with `<` at $start ends, following the
+     * HTML tokenizer: a tag ends at the first `>` outside a quoted attribute
+     * value, a comment at `-->`. Returns $start + 1 when `<` starts text.
+     */
+    private static function htmlMarkupEnd($html, $start)
+    {
+        $length = strlen($html);
+        $next = substr($html, $start + 1, 1);
+
+        if ('!--' === substr($html, $start + 1, 3)) {
+            $end = strpos($html, '-->', $start + 4);
+            return false === $end ? $length : $end + 3;
+        }
+
+        if ('!' === $next || '?' === $next || ('/' === $next && !self::isAsciiLetter(substr($html, $start + 2, 1)))) {
+            $end = strpos($html, '>', $start + 1);
+            return false === $end ? $length : $end + 1;
+        }
+
+        if ('/' !== $next && !self::isAsciiLetter($next)) {
+            return $start + 1;
+        }
+
+        $space = " \t\n\r\f";
+        $i = $start + 1 + strcspn($html, $space . '/>', $start + 1);
+        while ($i < $length) {
+            $i += strspn($html, $space . '/', $i);
+            if ($i >= $length || '>' === $html[$i]) {
+                break;
+            }
+
+            // Attribute name; its first character may be "=".
+            $i += 1 + strcspn($html, $space . '/>=', $i + 1);
+            $i += strspn($html, $space, $i);
+            if ($i >= $length || '=' !== $html[$i]) {
+                continue;
+            }
+
+            $i += 1 + strspn($html, $space, $i + 1);
+            if ($i < $length && ('"' === $html[$i] || "'" === $html[$i])) {
+                $end = strpos($html, $html[$i], $i + 1);
+                $i = false === $end ? $length : $end + 1;
+            } else {
+                $i += strcspn($html, $space . '>', $i);
+            }
+        }
+
+        return min($i + 1, $length);
+    }
+
+    private static function isAsciiLetter($char)
+    {
+        return 1 === preg_match('/^[A-Za-z]\z/', $char);
+    }
+
+    /**
+     * Build the form in which a comment stores a code block: the code entity
+     * encoded and marked `escaped`, options limited to known names with plain
+     * values. Nothing in it is markup, and storing it again does not change
+     * it.
+     *
+     * @param string $tag    "cc" for a shortcode, "code" for a <code> tag.
+     * @param string $suffix Shortcode suffix, such as "i_php".
+     * @param string $opts   Option text after the tag name.
+     * @param string $code   Code between the opening and closing tags.
+     */
+    private function storedCodeBlock($tag, $suffix, $opts, $code)
+    {
+        $options = CodeColorerOptions::parseOptions($opts, $suffix);
+        if ($options['escaped']) {
+            $code = self::decodeCode($code);
+        }
+
+        // Escaped mode moves to the option; keep only known mode letters and
+        // a plain language name.
+        list($modes, $lang) = array_pad(explode('_', $suffix, 2), 2, '');
+        $suffix = preg_replace('/[^isnbwlISNBWL]/', '', $modes);
+        if (preg_match('/^[A-Za-z0-9_#+-]+\z/', $lang)) {
+            $suffix .= '_' . $lang;
+        }
+
+        $attrs = ' escaped="true"';
+        foreach (CodeColorerOptions::parseStoredOptions($opts) as $name => $value) {
+            $attrs .= ' ' . $name . '="' . $value . '"';
+        }
+
+        // Brackets are encoded too, so the code cannot open or close a block.
+        $code = strtr($code, array(
+            '&' => '&amp;', '<' => '&lt;', '>' => '&gt;', '"' => '&quot;', "'" => '&#039;', '[' => '&#91;', ']' => '&#93;',
+        ));
+
+        if ('cc' === $tag) {
+            return "[cc{$suffix}{$attrs}]{$code}[/cc{$suffix}]";
+        }
+
+        return "<code{$attrs}>{$code}</code>";
+    }
+
+    /**
+     * Decode HTML entities in code marked `escaped`, once. Comments store
+     * their code blocks in this form.
+     */
+    private static function decodeCode($code)
+    {
+        return html_entity_decode($code, ENT_QUOTES, 'UTF-8');
+    }
+
+    /**
+     * Decode code marked `escaped` in posts and other content, as CodeColorer
+     * always has: numeric entities left after the first pass are decoded
+     * again, so existing posts keep rendering the same.
+     */
+    private static function decodeLegacyCode($code)
+    {
+        $code = html_entity_decode($code, ENT_QUOTES);
+        $code = preg_replace_callback(
+            '~&#x0*([0-9a-f]+);~i',
+            function ($matches) {
+                return chr(hexdec($matches[1]));
+            },
+            $code
+        );
+
+        return preg_replace_callback(
+            '~&#0*([0-9]+);~',
+            function ($matches) {
+                return chr($matches[1]);
+            },
+            $code
+        );
+    }
+
+    /**
      * Perform code highlighting.
      * @SuppressWarnings(PHPMD.ElseExpression)
      */
-    private function performHighlightCodeBlock($text, $opts, $content, $suffix = '', $before = '', $after = '')
+    private function performHighlightCodeBlock($text, $opts, $content, $suffix = '', $before = '', $after = '', $comment = false)
     {
         // Parse options
         $options = CodeColorerOptions::parseOptions($opts, $suffix);
@@ -226,21 +437,7 @@ class CodeColorer
         $text = preg_replace('/(?:^(?:\s*[\r\n])+|\s+$)/', '', $text);
 
         if ($options['escaped']) {
-            $text = html_entity_decode($text, ENT_QUOTES);
-            $text = preg_replace_callback(
-                '~&#x0*([0-9a-f]+);~i',
-                function ($matches) {
-                    return chr(hexdec($matches[1]));
-                },
-                $text
-            );
-            $text = preg_replace_callback(
-                '~&#0*([0-9]+);~',
-                function ($matches) {
-                    return chr($matches[1]);
-                },
-                $text
-            );
+            $text = $comment ? self::decodeCode($text) : self::decodeLegacyCode($text);
         }
 
         $result = '';
@@ -270,19 +467,6 @@ class CodeColorer
         }
 
         return $result;
-    }
-
-    /**
-     * Perform code protecting from mangling by Wordpress (used in Comments)
-     */
-    private function performProtectComment($text, $content, $before, $after)
-    {
-        $text = str_replace(array("\\\"", "\\\'"), array ("\"", "\'"), $text);
-
-        $blockID = $this->getBlockID($content, true, '', '');
-        $this->comments[$blockID] = $text;
-
-        return $before . $blockID . $after;
     }
 
     /**
