@@ -177,9 +177,8 @@ test('Playground reads Git packs and rejects traversal trees in both module form
       assert.ok(result.objects.some((object) => object.oid === revisions[index] && object.type === 'commit'));
     }
     pack = unsafePack;
-    await assert.rejects(storage.listGitFiles('https://git.example.test/repo', unsafeCommit), {
-      code: 'UnsafeFilepathError',
-    });
+    await assert.rejects(storage.listGitFiles('https://git.example.test/repo', unsafeCommit),
+      /Invalid Git tree entry name: "\.\."/);
   }
 });
 
@@ -210,7 +209,7 @@ test('isomorphic-git checkout refuses writes through a leading directory symlink
   assert.equal(fs.readFileSync(path.join(dir, 'src/plugin.php'), 'utf8'), 'untrusted content');
 });
 
-test('wp-env reads generated Docker YAML and checks cached images with js-yaml 4', async () => {
+test('wp-env reads generated Docker YAML and checks cached images', async () => {
   const yaml = envRequire('js-yaml');
   const { findMissingImages } = require(path.join(envRoot, 'lib/runtime/docker/missing-images'));
   const composePath = path.join(directory, 'docker-compose.yml');
