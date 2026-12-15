@@ -48,6 +48,8 @@ function sanitize_text_field($text) {
 }
 function user_can($user, $capability) { return false; }
 function wp_kses_post($text) { return $text; }
+function wp_slash($value) { return is_array($value) ? array_map('wp_slash', $value) : addslashes($value); }
+function wp_unslash($value) { return is_array($value) ? array_map('wp_unslash', $value) : stripslashes($value); }
 function apply_filters($name, $value) { return $value; }
 function wp_kses_allowed_html($context = '') { return array('a' => array('href' => true, 'title' => true), 'b' => array(), 'code' => array()); }
 function wp_kses($text, $allowed) { return strip_tags($text, '<' . implode('><', array_keys($allowed)) . '>'); }
@@ -94,10 +96,11 @@ require_once 'codecolorer.php';
 
 function codecolorer_simulate_comment_submission($content)
 {
-    $protected = CodeColorerLoader::callBeforeProtectComment($content);
+    // WordPress passes slashed text through pre_comment_content.
+    $protected = CodeColorerLoader::callBeforeProtectComment(wp_slash($content));
     $sanitized = wp_strip_all_tags($protected);
 
-    return CodeColorerLoader::callAfterProtectComment($sanitized);
+    return wp_unslash(CodeColorerLoader::callAfterProtectComment($sanitized));
 }
 
 function codecolorer_render_comment($content)

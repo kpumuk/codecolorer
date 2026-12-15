@@ -86,7 +86,7 @@ class CommentSecurityTest extends CodeColorerTestCase {
         $submitted = codecolorer_simulate_comment_submission($payload);
         $rendered = codecolorer_render_comment($submitted);
 
-        $this->assertSame($payload, $submitted);
+        $this->assertSame('[cc_php escaped="true"]&lt;b&gt;tag&lt;/b&gt;[/cc_php]', $submitted);
         $this->assertRenderedLiteralHtmlIsPreserved($rendered, 'tag');
     }
 
@@ -95,20 +95,37 @@ class CommentSecurityTest extends CodeColorerTestCase {
         $submitted = codecolorer_simulate_comment_submission($payload);
         $rendered = codecolorer_render_comment($submitted);
 
-        $this->assertSame($payload, $submitted);
+        $this->assertSame('[cci_php escaped="true"]&lt;b&gt;tag&lt;/b&gt;[/cci_php]', $submitted);
         $this->assertRenderedLiteralHtmlIsPreserved($rendered, 'tag');
     }
 
-    public function testCommentPipelineKeepsFileAttributeForProtectedShortcodes() {
+    public function testCommentPipelineIgnoresFileAttribute() {
         $this->runWithUploadDir(function ($upload_basedir) {
             file_put_contents($upload_basedir . '/secret.txt', 'top-secret');
 
-            $payload = '[cc file="secret.txt"][/cc]';
-            $submitted = codecolorer_simulate_comment_submission($payload);
-            $rendered = codecolorer_render_comment($submitted);
+            $submitted = codecolorer_simulate_comment_submission('[cc file="secret.txt"][/cc]');
 
-            $this->assertSame($payload, $submitted);
-            $this->assertStringContainsCompat('top-secret', $rendered);
+            $this->assertSame('[cc escaped="true"][/cc]', $submitted);
+            $this->assertStringNotContainsCompat('top-secret', codecolorer_render_comment($submitted));
+            $this->assertStringNotContainsCompat('top-secret', codecolorer_render_comment('[cc file="secret.txt"][/cc]'));
+        });
+    }
+
+    public function testFileAttributeRefusesSiblingOfUploadsFolder() {
+        $this->runWithUploadDir(function ($upload_basedir) {
+            file_put_contents($upload_basedir . '/code.txt', 'uploads-code');
+            $sibling = $upload_basedir . '-sibling';
+            mkdir($sibling);
+            file_put_contents($sibling . '/secret.txt', 'sibling-secret');
+
+            try {
+                $this->assertStringContainsCompat('uploads-code', codecolorer_highlight('[cc file="code.txt"][/cc]'));
+                $rendered = codecolorer_highlight('[cc file="../' . basename($sibling) . '/secret.txt"][/cc]');
+            } finally {
+                $this->removeDirectory($sibling);
+            }
+
+            $this->assertStringNotContainsCompat('sibling-secret', $rendered);
         });
     }
 

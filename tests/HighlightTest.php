@@ -30,4 +30,32 @@ class HighlightTest extends CodeColorerTestCase {
     $this->shtag = "<span style=\"display:block;background-color:\\#ffff66\">";
     $this->assertMatchesRegexCompat("#hello<br />\n{$this->shtag}world<br />{$this->ehtag}!#", codecolorer_highlight("[cc theme=\"geshi\" highlight=\"2\"]hello\nworld\n![/cc]"));
   }
+
+  public function testHighlightOverlappingAndOutOfRangeLines() {
+    $rendered = codecolorer_highlight("[cc highlight=\"3-4,2-3,9,5-1000000\"]1\n2\n3\n4\n5[/cc]");
+
+    $this->assertSame(4, substr_count($rendered, $this->shtag));
+    $this->assertStringContainsCompat("1<br />\n{$this->shtag}2<br />", $rendered);
+  }
+
+  public function testHugeHighlightRangeStaysWithinTheBlock() {
+    $rendered = codecolorer_highlight("[cc highlight=\"1-9000000\"]x\ny[/cc]");
+
+    $this->assertSame(2, substr_count($rendered, $this->shtag));
+  }
+
+  public function testTabSizeIsCapped() {
+    $rendered = codecolorer_highlight("[cc tab_size=\"200000\"]a\tb[/cc]");
+
+    $this->assertLessThan(1000, strlen($rendered));
+    $this->assertSame(32, CodeColorerOptions::sanitizeTabSize(200000));
+  }
+
+  public function testUnknownLanguageFallsBackToText() {
+    $rendered = codecolorer_highlight("[cc lang=\"nosuchlang\"]x < y[/cc]");
+
+    $this->assertStringNotContainsCompat('GeSHi Error', $rendered);
+    $this->assertStringNotContainsCompat(dirname(__DIR__), $rendered);
+    $this->assertStringContainsCompat('x &lt; y', $rendered);
+  }
 }

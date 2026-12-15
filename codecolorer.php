@@ -3,7 +3,7 @@
  * Plugin Name: CodeColorer
  * Plugin URI: https://kpumuk.info/projects/wordpress-plugins/codecolorer/
  * Description: This plugin allows you to insert code snippets to your posts with nice syntax highlighting powered by <a href="http://qbnz.com/highlighter/">GeSHi</a> library. After enabling this plugin visit <a href="options-general.php?page=codecolorer.php">the options page</a> to configure code style.
- * Version: 0.12.1
+ * Version: 0.13.0
  * Author: Dmytro Shteflyuk
  * Author URI: https://kpumuk.info/
  * Text Domain: codecolorer
@@ -40,7 +40,7 @@ if (version_compare(phpversion(), '7.0.0', '<')) {
     return;
 }
 
-define('CODECOLORER_VERSION', '0.12.1');
+define('CODECOLORER_VERSION', '0.13.0');
 
 /**
  * Loader class for the CodeColorer plugin
@@ -119,6 +119,7 @@ class CodeColorerLoader
         // Code protection filters
         add_filter('pre_comment_content', array('CodeColorerLoader', 'callBeforeProtectComment'), -1000);
         add_filter('pre_comment_content', array('CodeColorerLoader', 'callAfterProtectComment'), 1000);
+        add_filter('get_comment_text', array('CodeColorerLoader', 'callNeutralizeCommentText'), -1000, 2);
 
         // TablePress support
         add_filter('tablepress_cell_content', array('CodeColorerLoader', 'callBeforeHighlightCodeBlock'), -1000, 1);
@@ -400,6 +401,15 @@ class CodeColorerLoader
         $codecolorer = &CodeColorer::getInstance();
         if (null !== $codecolorer) {
             return $codecolorer->afterProtectComment($content);
+        }
+        return $content;
+    }
+
+    public static function callNeutralizeCommentText($content, $comment = null)
+    {
+        $codecolorer = &CodeColorer::getInstance();
+        if (null !== $codecolorer) {
+            return $codecolorer->neutralizeCommentText($content, $comment);
         }
         return $content;
     }

@@ -3,8 +3,8 @@ Contributors: kpumuk
 Tags: code, snippet, syntax, highlighting, comments
 Requires at least: 4.0
 Requires PHP: 7.0
-Tested up to: 7.1
-Stable tag: 0.12.1
+Tested up to: 7.2
+Stable tag: 0.13.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -86,15 +86,15 @@ More examples could be found on the [CodeColorer Examples](https://kpumuk.info/p
 
 = Possible parameters =
 
-* **lang** (*string*) – source language.
-* **tab_size** (*integer*) – how many spaces would represent TAB symbol.
+* **lang** (*string*) – source language. A code block with an unknown language is shown as plain text.
+* **tab_size** (*integer*) – how many spaces would represent TAB symbol, from 1 to 32. Larger values are reduced to 32.
 * **lines** (*integer*) – how many lines would be block height without scroll; could be set to *-1* to remove vertical scrollbar.
 * **width** (*integer* or *string*) – block width.
 * **height** (*integer* or *string*) – height in pixels; used when the number of lines is greater than the "lines" value.
 * **rss_width** (*integer* or *string*) – block width in RSS feeds.
 * **theme** (*string*) – color theme (default, blackboard, dawn, mac-classic, twitlight, vibrant, geshi, railscasts, solarized-light, solarized-dark).
 * **first_line** (*integer*) – a number of the first line in the block.
-* **highlight** (*string*) — a comma-separated list of line numbers or ranges of line numbers to highlight (e.g. `1,5,8-11`).
+* **highlight** (*string*) — a comma-separated list of line numbers or ranges of line numbers to highlight (e.g. `1,5,8-11`). Line numbers past the end of the block are ignored.
 * **escaped** (*boolean*) – when *true* special HTML sequences like `&lt;` or `&#91;` will be treated as encoded (in this example as `<` and `[` respectively.)
 * **line_numbers** (*boolean*) – when *true* line numbers will be added.
 * **no_links** (*boolean*) – when *false* keywords will be represented as links to manual.
@@ -104,7 +104,7 @@ More examples could be found on the [CodeColorer Examples](https://kpumuk.info/p
 * **noborder** (*boolean*) – when *true* no border will be shown around the code block.
 * **no_cc** (*boolean*) – when *true* the syntax in code block will not be highlighted, code will be rendered inside `<code></code>` tag.
 * **class** (*string*) – additional CSS classes to add to the wrapper HTML element.
-* **file** (*string*) — when specified, code will be loaded from external file. Should be a relative to uploads folder path, only files from uploads are allowed to be embedded.
+* **file** (*string*) — when specified, code will be loaded from external file. Should be a relative to uploads folder path, only files from uploads are allowed to be embedded. Works in posts and pages only; comments ignore this option.
 
 You can use special tag `[cci]` instead of `[cc]` to force inline mode:
 
@@ -174,7 +174,7 @@ You can upload this file with the WordPress uploader or put it somewhere in the 
 
     [cc_ruby file="test_project/main.rb"][/cc_ruby]
 
-This snippet will insert code from the UPLOADS_DIR/test_project/main.rb file.
+This snippet will insert code from the UPLOADS_DIR/test_project/main.rb file. The `file` option works in posts and pages; CodeColorer ignores it in comments.
 
 = Google Website Translator breaks my code blocks =
 
@@ -192,6 +192,13 @@ Yes. We do not store or process any user information.
 4. Settings page.
 
 == Changelog ==
+
+= 0.13.0 (December 14, 2026) =
+* Security: fixed unauthenticated stored cross-site scripting via comment content (CVE-2026-151961). Code blocks in new comments are now saved with their code stored as plain text, so the saved comment is safe wherever it is shown.
+* Comments saved by earlier versions are made safe when they are displayed, but they stay unchanged in the database. Keep CodeColorer active, or review comments that contain code blocks before you deactivate or remove it.
+* Comments can no longer load files with the `file` option. Posts and pages still can, and only from inside the uploads folder.
+* `tab_size` is now limited to 32, and `highlight` ignores line numbers past the end of the block.
+* A code block with an unknown language now shows plain text instead of an error message.
 
 = 0.12.1 (November 24, 2026) =
 * Security: fixed unauthenticated stored cross-site scripting via comment content (CVE-2026-135651). Comment HTML outside code blocks is now filtered when the comment is displayed.
