@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.34.10",
   "devDependencies": {
-    "@wordpress/env": "12.3.0"
+    "@wordpress/env": "12.4.1"
   },
   "pnpm": {
     "overrides": {
