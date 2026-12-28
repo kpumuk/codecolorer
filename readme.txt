@@ -4,7 +4,7 @@ Tags: code, snippet, syntax, highlighting, comments
 Requires at least: 4.0
 Requires PHP: 7.0
 Tested up to: 7.2
-Stable tag: 0.13.0
+Stable tag: 0.13.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -193,8 +193,11 @@ Yes. We do not store or process any user information.
 
 == Changelog ==
 
-= 0.13.1 =
+= 0.13.1 (December 28, 2026) =
 * Security: improved how CodeColorer handles code blocks in comments.
+* Pages and comments with many code blocks display faster.
+* A closing tag no longer closes a block when its suffix, such as `_php` in `[/cc_php]`, is longer than 64 characters.
+* Some very long comments that 0.13.0 showed as empty now display.
 
 = 0.13.0 (December 14, 2026) =
 * Security: fixed unauthenticated stored cross-site scripting via comment content (CVE-2026-151961). Code blocks in new comments are now saved with their code stored as plain text, so the saved comment is safe wherever it is shown.
