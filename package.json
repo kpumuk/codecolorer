@@ -7,8 +7,6 @@
   },
   "pnpm": {
     "overrides": {
-      "@php-wasm/node>ws": "8.23.1",
-      "@php-wasm/xdebug-bridge>ws": "8.23.1",
       "express>qs": "6.16.1",
       "glob>minimatch": "11.0.10",
       "rimraf>glob": "14.0.8"
