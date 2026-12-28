@@ -169,9 +169,9 @@ class CodeColorer
 
     public function afterHighlightCodeBlock($content)
     {
-        $content = str_replace(array_keys($this->blocks), array_values($this->blocks), $content);
-
-        return $content;
+        // One pass over the text, where str_replace() reads it once per block.
+        // Rendered blocks hold no placeholders, as GeSHi escapes `<`.
+        return strtr($content, $this->blocks);
     }
 
     /**

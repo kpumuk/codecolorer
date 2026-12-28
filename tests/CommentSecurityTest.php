@@ -166,6 +166,18 @@ class CommentSecurityTest extends CodeColorerTestCase {
         }
     }
 
+    public function testManySmallBlocksAreRestoredInOnePass() {
+        $highlighted = CodeColorerLoader::callBeforeHighlightComment(str_repeat('[cc]a[/cc] ', 5900));
+
+        // Highlighting takes time per block; restoring the blocks should not.
+        $started = microtime(true);
+        $rendered = CodeColorerLoader::callAfterHighlightCodeBlock($highlighted);
+
+        $this->assertLessThan(0.25, microtime(true) - $started);
+        $this->assertSame(5900, substr_count($rendered, 'codecolorer-container'));
+        $this->assertStringNotContainsCompat('::CODECOLORER_BLOCK_', $rendered);
+    }
+
     public function testDimensionAttributeCannotBreakContainerStyle() {
         $rendered = codecolorer_highlight($this->widthPayload);
 
