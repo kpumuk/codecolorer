@@ -193,6 +193,9 @@ Yes. We do not store or process any user information.
 
 == Changelog ==
 
+= 0.13.1 =
+* Security: improved how CodeColorer handles code blocks in comments.
+
 = 0.13.0 (December 14, 2026) =
 * Security: fixed unauthenticated stored cross-site scripting via comment content (CVE-2026-151961). Code blocks in new comments are now saved with their code stored as plain text, so the saved comment is safe wherever it is shown.
 * Comments saved by earlier versions are made safe when they are displayed, but they stay unchanged in the database. Keep CodeColorer active, or review comments that contain code blocks before you deactivate or remove it.

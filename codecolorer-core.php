@@ -35,6 +35,17 @@ class CodeColorer
     private $geshi;
     private $optionsPage;
 
+    /**
+     * Characters a pattern matches with `\s`.
+     */
+    const WHITESPACE = " \t\n\r\f\v";
+
+    /**
+     * The longest suffix, such as `i_php` in `[/cci_php]`, with which a
+     * closing tag closes a block. It bounds the work per opening tag.
+     */
+    const MAX_SUFFIX_LENGTH = 64;
+
     private $samplePhpCode = '
         [cc_php]
         /**
@@ -55,39 +66,25 @@ class CodeColorer
      */
     public function beforeHighlightCodeBlock($content, $comment = false)
     {
-        $helper = $this;
-
-        $content = preg_replace_callback(
-            '#(\s*)\[cc([^\s\]_]*(?:_[^\s\]]*)?)([^\]]*)\](.*?)\[/cc\2\](\s*)#si',
-            function ($matches) use ($helper, $content, $comment) {
-                return $helper->performHighlightCodeBlock(
-                    $matches[4],
-                    $matches[3],
-                    $content,
-                    $matches[2],
-                    $matches[1],
-                    $matches[5],
-                    $comment
-                );
-            },
-            $content
-        );
-
-        $content = preg_replace_callback(
-            '#(\s*)\<code(.*?)\>(.*?)\</code\>(\s*)#si',
-            function ($matches) use ($helper, $content, $comment) {
-                return $helper->performHighlightCodeBlock(
-                    $matches[3],
-                    $matches[2],
-                    $content,
-                    '',
-                    $matches[1],
-                    $matches[4],
-                    $comment
-                );
-            },
-            $content
-        );
+        // Shortcodes first, so a <code> tag inside one is part of its code.
+        foreach (array(true, false) as $shortcodes) {
+            $content = self::replaceCodeBlocks(
+                $content,
+                $shortcodes,
+                !$shortcodes,
+                function ($block) use ($content, $comment) {
+                    return $this->performHighlightCodeBlock(
+                        $block['code'],
+                        $block['opts'],
+                        $content,
+                        $block['suffix'],
+                        $block['before'],
+                        $block['after'],
+                        $comment
+                    );
+                }
+            );
+        }
 
         return $content;
     }
@@ -215,31 +212,194 @@ class CodeColorer
 
     /**
      * Replace each `[cc]` and `<code>` block with a placeholder, and record the
-     * block's stored form in $blocks under that placeholder. The leftmost
-     * block wins, so a block never contains another.
+     * block's stored form in $blocks under that placeholder.
      */
     private function protectCodeBlocks($content, &$blocks, $slashed)
     {
-        $helper = $this;
-        $protected = preg_replace_callback(
-            '#\[cc([^\s\]_]*(?:_[^\s\]]*)?)([^\]]*)\](.*?)\[/cc\1\]|\<code(.*?)\>(.*?)\</code\>#si',
-            function ($matches) use ($helper, $content, &$blocks, $slashed) {
-                $parts = '[' === $matches[0][0]
-                    ? array('cc', $matches[1], $matches[2], $matches[3])
-                    : array('code', '', $matches[4], $matches[5]);
+        return self::replaceCodeBlocks(
+            $content,
+            true,
+            true,
+            function ($block) use ($content, &$blocks, $slashed) {
+                $parts = array($block['tag'], $block['suffix'], $block['opts'], $block['code']);
                 if ($slashed) {
                     $parts = wp_unslash($parts);
                 }
-                $blockID = $helper->getBlockID($content, true, '', '');
-                $blocks[$blockID] = $helper->storedCodeBlock($parts[0], $parts[1], $parts[2], $parts[3]);
+                $blockID = $this->getBlockID($content, true, '', '');
+                $blocks[$blockID] = $this->storedCodeBlock($parts[0], $parts[1], $parts[2], $parts[3]);
 
-                return $blockID;
-            },
-            $content
+                return $block['before'] . $blockID . $block['after'];
+            }
         );
+    }
 
-        // When the pattern fails on unusual input, kses filters the whole text.
-        return null === $protected ? $content : $protected;
+    /**
+     * Replace each code block in $content, and the whitespace around it, with
+     * what $callback returns for the block. The callback also gets that
+     * whitespace, as the block's `before` and `after`.
+     */
+    private static function replaceCodeBlocks($content, $shortcodes, $codeTags, $callback)
+    {
+        $result = '';
+        $offset = 0;
+        foreach (self::findCodeBlocks($content, $shortcodes, $codeTags) as $block) {
+            $start = $block['start'];
+            while ($start > $offset && false !== strpos(self::WHITESPACE, $content[$start - 1])) {
+                $start--;
+            }
+            $end = $block['end'] + strspn($content, self::WHITESPACE, $block['end']);
+
+            $block['before'] = (string) substr($content, $start, $block['start'] - $start);
+            $block['after'] = (string) substr($content, $block['end'], $end - $block['end']);
+            $result .= substr($content, $offset, $start - $offset) . $callback($block);
+            $offset = $end;
+        }
+
+        return $result . substr($content, $offset);
+    }
+
+    /**
+     * Find the code blocks in $content from left to right. The work grows in
+     * step with the length of the content, whatever the content is: a pattern
+     * with a back-reference took minutes on a comment with many opening tags
+     * and no closing tag.
+     *
+     * A shortcode opens with `[cc`, a suffix such as `i_php`, and options up
+     * to the first `]`. It closes at the first `[/cc`, the same suffix, and
+     * `]`. The suffix is the longest start of the text between `[cc` and the
+     * next whitespace or `]` that has such a closing tag, and the rest of that
+     * text belongs to the options. A `<code` tag ends at the first `>`, and
+     * its block at the first `</code>`. Letter case does not matter. The
+     * leftmost block wins, so a block never contains another.
+     *
+     * @param string $content
+     * @param bool   $shortcodes Whether to find `[cc]` blocks.
+     * @param bool   $codeTags   Whether to find `<code>` blocks.
+     * @return array[] Blocks with the offsets `start` and `end`, and the
+     *                 strings `tag` ("cc" or "code"), `suffix`, `opts`, `code`.
+     */
+    private static function findCodeBlocks($content, $shortcodes, $codeTags)
+    {
+        $lower = strtolower($content);
+        $blocks = array();
+
+        $shortcode = $shortcodes ? strpos($lower, '[cc') : false;
+        $codeTag = $codeTags ? strpos($lower, '<code') : false;
+        $closing = null;
+        // Search results that later opening tags reuse.
+        $bracket = $angle = $codeEnd = -1;
+
+        while (false !== $shortcode || false !== $codeTag) {
+            $block = null;
+            if (false !== $shortcode && (false === $codeTag || $shortcode < $codeTag)) {
+                $optsEnd = self::findFrom($content, ']', $shortcode + 3, $bracket);
+                if (false === $optsEnd) {
+                    $shortcode = false;
+                    continue;
+                }
+                if (null === $closing) {
+                    $closing = self::findClosingShortcodes($content, $lower);
+                }
+
+                foreach ($closing['lengths'] as $length) {
+                    $suffix = substr($lower, $shortcode + 3, $length);
+                    if (!isset($closing['starts'][$suffix])) {
+                        continue;
+                    }
+
+                    // Opening tags only move right, so a closing tag that is
+                    // before this one is before every later one too.
+                    $starts = $closing['starts'][$suffix];
+                    $next = &$closing['next'][$suffix];
+                    while (isset($starts[$next]) && $starts[$next] < $optsEnd) {
+                        $next++;
+                    }
+                    if (isset($starts[$next])) {
+                        $nameEnd = $shortcode + 3 + $length;
+                        $block = array(
+                            'start'  => $shortcode,
+                            'end'    => $starts[$next] + 5 + $length,
+                            'tag'    => 'cc',
+                            'suffix' => substr($content, $shortcode + 3, $length),
+                            'opts'   => substr($content, $nameEnd, $optsEnd - $nameEnd),
+                            'code'   => substr($content, $optsEnd + 1, $starts[$next] - $optsEnd - 1),
+                        );
+                        break;
+                    }
+                }
+                unset($next);
+
+                if (null === $block) {
+                    $shortcode = strpos($lower, '[cc', $shortcode + 3);
+                    continue;
+                }
+            } else {
+                $optsEnd = self::findFrom($content, '>', $codeTag + 5, $angle);
+                $end = false === $optsEnd ? false : self::findFrom($lower, '</code>', $optsEnd + 1, $codeEnd);
+                if (false === $end) {
+                    $codeTag = false;
+                    continue;
+                }
+
+                $block = array(
+                    'start'  => $codeTag,
+                    'end'    => $end + 7,
+                    'tag'    => 'code',
+                    'suffix' => '',
+                    'opts'   => substr($content, $codeTag + 5, $optsEnd - $codeTag - 5),
+                    'code'   => substr($content, $optsEnd + 1, $end - $optsEnd - 1),
+                );
+            }
+
+            $blocks[] = $block;
+            if (false !== $shortcode && $shortcode < $block['end']) {
+                $shortcode = strpos($lower, '[cc', $block['end']);
+            }
+            if (false !== $codeTag && $codeTag < $block['end']) {
+                $codeTag = strpos($lower, '<code', $block['end']);
+            }
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * Index the closing shortcodes of $content: `starts` lists the offsets of
+     * the closing tags of each lowercase suffix, in order, `next` counts the
+     * ones a scan has passed, and `lengths` lists the lengths of the suffixes,
+     * longest first.
+     */
+    private static function findClosingShortcodes($content, $lower)
+    {
+        $closing = array('starts' => array(), 'next' => array(), 'lengths' => array());
+        for ($start = strpos($lower, '[/cc'); false !== $start; $start = strpos($lower, '[/cc', $start + 4)) {
+            $length = strcspn($content, self::WHITESPACE . ']', $start + 4, self::MAX_SUFFIX_LENGTH + 1);
+            if ($length > self::MAX_SUFFIX_LENGTH || ']' !== substr($content, $start + 4 + $length, 1)) {
+                continue;
+            }
+
+            $suffix = substr($lower, $start + 4, $length);
+            $closing['starts'][$suffix][] = $start;
+            $closing['next'][$suffix] = 0;
+            $closing['lengths'][$length] = $length;
+        }
+        rsort($closing['lengths']);
+
+        return $closing;
+    }
+
+    /**
+     * Find the first $needle at or after $from. $known keeps the answer, and
+     * serves the next call when it still holds, so calls with a growing $from
+     * read the text once in total.
+     */
+    private static function findFrom($haystack, $needle, $from, &$known)
+    {
+        if (false !== $known && $known < $from) {
+            $known = strpos($haystack, $needle, $from);
+        }
+
+        return $known;
     }
 
     /**
@@ -438,7 +598,8 @@ class CodeColorer
         // Preprocess source text
         $text = str_replace(array("\\\"", "\\\'"), array ("\"", "\'"), $text);
         $text = preg_replace('/(< \?php)/i', '<?php', $text);
-        $text = preg_replace('/(?:^(?:\s*[\r\n])+|\s+$)/', '', $text);
+        // Drop leading blank lines and trailing whitespace.
+        $text = preg_replace('/^(?:\s*[\r\n])+/', '', rtrim($text, self::WHITESPACE));
 
         if ($options['escaped']) {
             $text = $comment ? self::decodeCode($text) : self::decodeLegacyCode($text);

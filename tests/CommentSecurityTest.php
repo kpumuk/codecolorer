@@ -135,6 +135,37 @@ class CommentSecurityTest extends CodeColorerTestCase {
         $this->assertStringNotContainsCompat('<img', $rendered);
     }
 
+    public function testHostileCommentsTakeLittleTime() {
+        $payloads = array(
+            'opening tags without a closing tag' => str_repeat('[cc[cc[cc[cc[cc ', 1200) . ']' . str_repeat('b', 3000) . '[/cc!',
+            'code tags without a closing tag' => str_repeat('<code ', 5000) . '></code',
+            'whitespace before a block' => str_repeat(' ', 60000) . 'a[cc]b[/cc]',
+            'whitespace in code' => '[cc]a' . str_repeat(' ', 20000) . 'b[/cc]',
+            'letters in options' => '[cc ' . str_repeat('a', 20000) . '="]b[/cc]',
+        );
+
+        // Patterns are slowest without the JIT compiler, and some sites run without it.
+        $jit = ini_set('pcre.jit', '0');
+        try {
+            foreach ($payloads as $name => $payload) {
+                $started = microtime(true);
+                $submitted = codecolorer_simulate_comment_submission($payload);
+                $rendered = codecolorer_render_comment($payload);
+                CodeColorerLoader::callNeutralizeCommentText($payload);
+
+                $this->assertLessThan(1, microtime(true) - $started, $name);
+                if (false === strpos($payload, '[/cc]')) {
+                    $this->assertStringNotContainsCompat('codecolorer', $rendered, $name);
+                } else {
+                    $this->assertStringContainsCompat('escaped="true"', $submitted, $name);
+                    $this->assertStringContainsCompat('codecolorer-container', $rendered, $name);
+                }
+            }
+        } finally {
+            ini_set('pcre.jit', $jit);
+        }
+    }
+
     public function testDimensionAttributeCannotBreakContainerStyle() {
         $rendered = codecolorer_highlight($this->widthPayload);
 

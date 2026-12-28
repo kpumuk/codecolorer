@@ -76,10 +76,19 @@ class CodeColorerOptions
     protected static function matchOptions($opts)
     {
         $opts = str_replace(array("\\\"", "\\\'"), array ("\"", "\'"), $opts);
-        preg_match_all('#([a-z_-]*?)\s*=\s*(["\'])(.*?)\2#i', $opts, $matches, PREG_SET_ORDER);
+        // A match starts at "=", and the name is read backwards from there, up
+        // to the match before. A pattern that starts with the name reads a
+        // long run of letters again from each of its letters.
+        preg_match_all('#=\s*(["\'])(.*?)\1#', $opts, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $nameCharacters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-';
         $options = array();
-        for ($i = 0; $i < sizeof($matches); $i++) {
-            $options[$matches[$i][1]] = $matches[$i][3];
+        $offset = 0;
+        foreach ($matches as $match) {
+            $before = strrev(substr($opts, $offset, $match[0][1] - $offset));
+            $space = strspn($before, " \t\n\r\f\v");
+            $name = substr($before, $space, strspn($before, $nameCharacters, $space));
+            $options[strrev((string) $name)] = $match[2][0];
+            $offset = $match[0][1] + strlen($match[0][0]);
         }
 
         return $options;

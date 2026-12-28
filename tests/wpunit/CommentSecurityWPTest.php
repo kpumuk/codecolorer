@@ -503,6 +503,21 @@ class CommentSecurityWPTest extends CodeColorerWPTestCase
         return $m[0];
     }
 
+    public function test_opening_tags_without_a_closing_tag_do_not_slow_a_new_comment()
+    {
+        $post_id = self::factory()->post->create(array('post_status' => 'publish', 'comment_status' => 'open'));
+        // Every "[cc" opens a shortcode whose suffix is the rest of its word,
+        // and no closing tag repeats any of them.
+        $payload = str_repeat('[cc[cc[cc[cc[cc ', 3800) . ']' . str_repeat('b', 3000) . '[/cc!';
+
+        $started = microtime(true);
+        $comment_id = $this->createApprovedComment($post_id, $payload);
+        $elapsed = microtime(true) - $started;
+
+        $this->assertLessThan(2, $elapsed);
+        $this->assertSame($payload, get_comment($comment_id)->comment_content);
+    }
+
     public function resourcePayloads()
     {
         return array(
